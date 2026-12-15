@@ -164,7 +164,7 @@ pre .c { color: var(--ink-3); }
 .roadmap li { display: flex; gap: 18px; align-items: baseline; padding: 14px 0; border-top: 1px solid var(--rule); }
 .roadmap li:last-child { border-bottom: 1px solid var(--rule); }
 .tag { font-family: var(--mono); font-size: 12px; color: var(--ink-3); width: 46px; flex: none; }
-.roadmap li:first-child .tag { color: var(--accent); }
+.tag.now { color: var(--accent); }
 
 /* footer */
 .footer { padding: 36px 28px 56px; font-size: 14px; color: var(--ink-3); }
@@ -192,3 +192,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outlin
   .diagram { padding: 10px; overflow-x: auto; }
   .diagram svg { min-width: 640px; }
 }
+
+.table-title { font-size: 15px; font-weight: 600; margin: 34px 0 12px; }
+.table-title:first-of-type { margin-top: 0; }
+.roadmap li .tag { text-transform: none; }
