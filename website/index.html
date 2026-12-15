@@ -41,9 +41,9 @@
     </div>
 
     <dl class="facts">
-      <div><dt>RAM for 1.18M vectors</dt><dd>3.1&nbsp;MB</dd><span>HNSW needs 649&nbsp;MB</span></div>
-      <div><dt>Recall@10</dt><dd>89.6%</dd><span>reading 4.7% of the index</span></div>
-      <div><dt>Median latency</dt><dd>5.9&nbsp;ms</dd><span>at that recall, single thread</span></div>
+      <div><dt>RAM for 1.18M vectors</dt><dd>0.9&nbsp;MB</dd><span>HNSW needs 649&nbsp;MB</span></div>
+      <div><dt>Recall@10</dt><dd>92.6%</dd><span>int8 vectors, 64 buckets</span></div>
+      <div><dt>Median latency</dt><dd>2.9&nbsp;ms</dd><span>single thread, HNSW: 0.6&nbsp;ms</span></div>
     </dl>
   </section>
 
@@ -166,9 +166,9 @@
             <tr><th></th><th>BitDB</th><th>HNSW</th></tr>
           </thead>
           <tbody>
-            <tr><th>Index held in RAM</th><td class="win">3.1 MB</td><td>649 MB</td></tr>
-            <tr><th>Index on SSD</th><td>668 MB</td><td>&ndash;</td></tr>
-            <tr><th>Build time</th><td class="win">28 s</td><td>98 s</td></tr>
+            <tr><th>Index held in RAM</th><td class="win">0.9 MB int8 / 3.1 MB float32</td><td>649 MB</td></tr>
+            <tr><th>Index on SSD</th><td>227 MB int8 / 668 MB float32</td><td>&ndash;</td></tr>
+            <tr><th>Build time</th><td class="win">9 s int8 / 27 s float32</td><td>98 s</td></tr>
           </tbody>
         </table>
       </div>
@@ -180,11 +180,13 @@
             <tr><th>Setting</th><th>Recall@10</th><th>Read / query</th><th>p50</th><th>p95</th></tr>
           </thead>
           <tbody>
-            <tr><th>BitDB, 16 buckets</th><td>77.7%</td><td>8.2 MB</td><td>1.55 ms</td><td>2.05 ms</td></tr>
-            <tr><th>BitDB, 32 buckets</th><td>84.2%</td><td>16.1 MB</td><td>2.95 ms</td><td>3.74 ms</td></tr>
-            <tr><th>BitDB, 64 buckets</th><td>89.6%</td><td>31.1 MB</td><td>5.94 ms</td><td>7.61 ms</td></tr>
-            <tr><th>BitDB, 128 buckets</th><td>93.9%</td><td>59.6 MB</td><td>11.9 ms</td><td>14.6 ms</td></tr>
-            <tr><th>BitDB, default</th><td>95.6%</td><td>85.9 MB</td><td>16.8 ms</td><td>19.0 ms</td></tr>
+            <tr><th>BitDB int8, 16 buckets</th><td>81.9%</td><td>8.7 MB</td><td>0.72 ms</td><td>1.01 ms</td></tr>
+            <tr><th>BitDB int8, 32 buckets</th><td>88.0%</td><td>16.9 MB</td><td>1.40 ms</td><td>1.78 ms</td></tr>
+            <tr><th>BitDB int8, 64 buckets</th><td>92.6%</td><td>32.6 MB</td><td>2.88 ms</td><td>3.51 ms</td></tr>
+            <tr><th>BitDB int8, 128 buckets</th><td>95.7%</td><td>61.6 MB</td><td>6.30 ms</td><td>7.33 ms</td></tr>
+            <tr class="sep"><th>BitDB float32, 32 buckets</th><td>84.2%</td><td>16.1 MB</td><td>2.22 ms</td><td>2.81 ms</td></tr>
+            <tr><th>BitDB float32, 64 buckets</th><td>89.6%</td><td>31.1 MB</td><td>4.30 ms</td><td>5.20 ms</td></tr>
+            <tr><th>BitDB float32, 128 buckets</th><td>93.9%</td><td>59.6 MB</td><td>8.50 ms</td><td>9.91 ms</td></tr>
             <tr class="sep"><th>HNSW, ef=80</th><td>79.0%</td><td>in RAM</td><td>0.18 ms</td><td>0.26 ms</td></tr>
             <tr><th>HNSW, ef=160</th><td>85.0%</td><td>in RAM</td><td>0.34 ms</td><td>0.46 ms</td></tr>
             <tr><th>HNSW, ef=320</th><td>90.2%</td><td>in RAM</td><td>0.60 ms</td><td>0.75 ms</td></tr>
@@ -195,12 +197,12 @@
       <aside class="note">
         <h3>Reading the results</h3>
         <p>
-          At about 90% recall, BitDB keeps 210&times; less in memory than HNSW and answers
-          in 5.9&nbsp;ms against HNSW's 0.6&nbsp;ms. That gap was 90&times; until the scan loop
-          was fixed: every 128&nbsp;KB block was checksummed one byte at a time. It now uses the
-          CPU's CRC32C instruction, which made queries about 9&times; faster with identical
-          results. GloVe is also a hard dataset for partition-based indexes; text embeddings
-          cluster more cleanly, as the synthetic test below shows.
+          At about 90% recall, BitDB with int8 vectors answers in 1.4&ndash;2.9&nbsp;ms against
+          HNSW's 0.6&nbsp;ms, while keeping about 700&times; less in memory. A day of work took
+          that gap from 90&times; to about 3&times;: every 128&nbsp;KB block used to be checksummed
+          one byte at a time, and it now uses the CPU's CRC32C instruction on three lanes at once.
+          Blocks are still verified on every read. What remains is mostly that checksum and
+          the memory bandwidth of scanning whole blocks, which an in-memory graph never pays.
         </p>
       </aside>
 
@@ -292,8 +294,8 @@ pip install -e ".[server]"</code></pre>
         <li><span class="tag">done</span>Bucket routing: a default query reads 9% of the index instead of all of it.</li>
         <li><span class="tag">done</span>Builds and passes all tests on Apple Silicon; macOS added to CI.</li>
         <li><span class="tag">done</span>Public benchmark on GloVe-100 (1.18M vectors) against HNSW.</li>
-        <li><span class="tag">done</span>Scan loop 9&times; faster: hardware CRC32C checks and fewer per-vector lookups.</li>
-        <li><span class="tag now">now</span>Close the remaining gap: interleaved CRC, NEON kernels, parallel block reads.</li>
+        <li><span class="tag">done</span>Scan loop 12&times; faster: hardware CRC32C on three lanes, fewer per-vector lookups.</li>
+        <li><span class="tag now">now</span>Parallel block reads within a query, and finer-grained routing to read fewer blocks.</li>
         <li><span class="tag">next</span>Compare with DiskANN, and test on 384-dimension text embeddings at 1M+ vectors.</li>
         <li><span class="tag">later</span>A small web console for browsing collections and trying queries.</li>
       </ul>
