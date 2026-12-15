@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BitDB — a vector database that keeps its index on the SSD</title>
+  <meta name="description" content="BitDB is a research vector database that stores vectors in 128 KB blocks on the SSD and keeps only a small routing table in RAM.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='2' fill='%231c1b19'/%3E%3Crect x='3' y='3' width='4' height='4' fill='%23f5f3ee'/%3E%3Crect x='9' y='9' width='4' height='4' fill='%23b0532a'/%3E%3C/svg%3E">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <a href="#" class="wordmark">BitDB</a>
+    <nav>
+      <a href="#how">How it works</a>
+      <a href="#numbers">Numbers</a>
+      <a href="#start">Quick start</a>
+      <a href="https://github.com/UpwanSingh/BITDb">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+
+  <section class="hero wrap">
+    <p class="eyebrow">Research prototype &middot; v5.0 &middot; C++17 core, Python SDK</p>
+    <h1>A vector database that keeps its index on the SSD, not in RAM.</h1>
+    <p class="lede">
+      Most vector databases hold every vector in memory. BitDB packs them into
+      128&nbsp;KB blocks on disk and keeps only a small routing table in RAM, so
+      the collection can grow past the memory of the machine it runs on.
+    </p>
+    <div class="actions">
+      <a class="btn btn-solid" href="https://github.com/UpwanSingh/BITDb">Read the code</a>
+      <a class="btn btn-line" href="#start">Quick start</a>
+    </div>
+
+    <dl class="facts">
+      <div><dt>Index RAM</dt><dd>0.53&nbsp;MB</dd><span>vs 30.7&nbsp;MB for HNSW</span></div>
+      <div><dt>Block size</dt><dd>128&nbsp;KB</dd><span>aligned to NVMe pages</span></div>
+      <div><dt>Recall@10</dt><dd>97.5%</dd><span>on 11,470 vectors</span></div>
+    </dl>
+  </section>
+
+  <section id="how" class="band">
+    <div class="wrap">
+      <h2>How it works</h2>
+      <p class="section-lede">Four steps, from a query to its nearest neighbours.</p>
+
+      <figure class="diagram">
+        <svg viewBox="0 0 880 300" role="img" aria-labelledby="dgm-title dgm-desc">
+          <title id="dgm-title">BitDB query path</title>
+          <desc id="dgm-desc">A query becomes a 32-bit code. The code is looked up in a small bucket directory held in RAM, which points to a few 128 KB blocks on the SSD. Only those blocks are read and scored.</desc>
+          <defs>
+            <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="#1c1b19"/>
+            </marker>
+          </defs>
+
+          <!-- zone labels -->
+          <text x="20" y="28" class="zone">RAM</text>
+          <line x1="20" y1="178" x2="860" y2="178" class="divider"/>
+          <text x="20" y="204" class="zone">SSD</text>
+
+          <!-- query -->
+          <rect x="20" y="62" width="130" height="62" class="box"/>
+          <text x="85" y="89" class="t">Query</text>
+          <text x="85" y="108" class="s">384-dim vector</text>
+
+          <line x1="150" y1="93" x2="206" y2="93" class="ln" marker-end="url(#arr)"/>
+
+          <!-- code -->
+          <rect x="210" y="62" width="170" height="62" class="box"/>
+          <text x="295" y="89" class="t mono">0110 1001 &#8230;</text>
+          <text x="295" y="108" class="s">32-bit sign code</text>
+
+          <line x1="380" y1="93" x2="436" y2="93" class="ln" marker-end="url(#arr)"/>
+
+          <!-- directory -->
+          <rect x="440" y="44" width="210" height="98" class="box"/>
+          <text x="545" y="68" class="t">Bucket directory</text>
+          <g class="cells">
+            <rect x="458" y="82" width="20" height="14"/><rect x="482" y="82" width="20" height="14" class="hit"/><rect x="506" y="82" width="20" height="14"/><rect x="530" y="82" width="20" height="14"/><rect x="554" y="82" width="20" height="14" class="hit"/><rect x="578" y="82" width="20" height="14"/><rect x="602" y="82" width="20" height="14"/>
+            <rect x="458" y="100" width="20" height="14"/><rect x="482" y="100" width="20" height="14"/><rect x="506" y="100" width="20" height="14"/><rect x="530" y="100" width="20" height="14" class="hit"/><rect x="554" y="100" width="20" height="14"/><rect x="578" y="100" width="20" height="14"/><rect x="602" y="100" width="20" height="14"/>
+          </g>
+          <text x="545" y="132" class="s">under 1 MB</text>
+
+          <!-- result -->
+          <rect x="700" y="62" width="160" height="62" class="box"/>
+          <text x="780" y="89" class="t">Top-k results</text>
+          <text x="780" y="108" class="s">exact scores</text>
+
+          <!-- SSD extents -->
+          <g class="extents">
+            <rect x="120" y="226" width="62" height="44"/><rect x="192" y="226" width="62" height="44"/><rect x="264" y="226" width="62" height="44"/><rect x="336" y="226" width="62" height="44"/>
+            <rect x="408" y="226" width="62" height="44" class="hit"/><rect x="480" y="226" width="62" height="44"/><rect x="552" y="226" width="62" height="44" class="hit"/><rect x="624" y="226" width="62" height="44"/>
+            <rect x="696" y="226" width="62" height="44" class="hit"/><rect x="768" y="226" width="62" height="44"/>
+          </g>
+          <text x="120" y="290" class="s left">128 KB blocks, each holding up to 283 vectors</text>
+
+          <!-- pointers down -->
+          <path d="M492,142 L492,170 L439,170 L439,222" class="ln thin" marker-end="url(#arr)"/>
+          <path d="M564,142 L564,160 L583,160 L583,222" class="ln thin" marker-end="url(#arr)"/>
+          <path d="M540,142 L540,150 L727,150 L727,222" class="ln thin" marker-end="url(#arr)"/>
+
+          <!-- up to results -->
+          <path d="M800,226 L800,128" class="ln dashed" marker-end="url(#arr)"/>
+          <text x="808" y="200" class="s left">read &amp; score</text>
+        </svg>
+      </figure>
+
+      <ol class="steps">
+        <li>
+          <h3>Hash the vector</h3>
+          <p>Each embedding is compared against 32 learned hyperplanes. Which side it falls on gives one bit each, so similar vectors get similar 32-bit codes.</p>
+        </li>
+        <li>
+          <h3>Group into buckets</h3>
+          <p>Vectors with nearby codes are written to the same bucket, stored on the SSD as 128&nbsp;KB blocks laid out so a whole block can be read in one go.</p>
+        </li>
+        <li>
+          <h3>Keep only the map in RAM</h3>
+          <p>Memory holds the bucket directory: where each bucket lives and a bounding sphere around it. That stays under a megabyte regardless of collection size.</p>
+        </li>
+        <li>
+          <h3>Read a few blocks, score exactly</h3>
+          <p>A query is hashed the same way, the closest buckets are picked, and only their blocks are read. Buckets that provably can't beat the current top-k are skipped.</p>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="wrap parts">
+    <h2>What's in the repository</h2>
+    <table class="spec">
+      <tbody>
+        <tr><th>Storage engine</th><td>C++17 shared library with a C API. Write-ahead log with crash recovery, snapshot reads, int8 or float32 vectors, cosine / dot / L2.</td><td class="path">BitDB/core</td></tr>
+        <tr><th>Search</th><td>Metadata filters (<code>$eq</code>, <code>$gt</code>, <code>$in</code>, <code>$and</code>&hellip;) and hybrid keyword (BM25) plus vector ranking.</td><td class="path">BitDB/core/src</td></tr>
+        <tr><th>Python SDK</th><td>An embedded client and an HTTP client with a Chroma-style API, plus a <code>bitdb</code> command-line tool and PDF ingestion.</td><td class="path">bitdb_sdk</td></tr>
+        <tr><th>Server</th><td>FastAPI REST server with API keys, per-tenant namespaces, rate limits and Prometheus metrics. Ships with a Dockerfile.</td><td class="path">bitdb_server</td></tr>
+        <tr><th>Cluster &amp; backup</th><td>Snapshots to local disk or S3 with point-in-time restore, and a hash-sharded cluster with replicas and failover.</td><td class="path">bitdb_cloud</td></tr>
+        <tr><th>Benchmarks</th><td>Side-by-side runs against HNSW, IVF-PQ, DiskANN and Chroma on the same corpus.</td><td class="path">BitDB-Workbench</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section id="numbers" class="band">
+    <div class="wrap">
+      <h2>Numbers, as measured</h2>
+      <p class="section-lede">
+        From the project's own benchmark: 11,470 passages from research-paper PDFs,
+        embedded with MiniLM (384 dimensions), compared with an in-memory HNSW index.
+      </p>
+
+      <div class="table-scroll">
+        <table class="results">
+          <thead>
+            <tr><th></th><th>BitDB</th><th>HNSW</th></tr>
+          </thead>
+          <tbody>
+            <tr><th>Index RAM</th><td class="win">0.53 MB</td><td>30.72 MB</td></tr>
+            <tr><th>Latency, p50</th><td class="win">205.7 ms</td><td>259.9 ms</td></tr>
+            <tr><th>Latency, p95</th><td>894.1 ms</td><td class="win">398.8 ms</td></tr>
+            <tr><th>Data read per query</th><td>36.3 MB</td><td class="win">40 KB</td></tr>
+            <tr><th>Recall@5</th><td>97.5%</td><td class="win">100%</td></tr>
+            <tr><th>Recall@10</th><td>97.5%</td><td class="win">100%</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <aside class="note">
+        <h3>Where it stands</h3>
+        <p>
+          The memory saving is real. The read pattern isn't there yet: the benchmark
+          records 256 block reads per query, as many as there are buckets, which
+          explains the 36&nbsp;MB per query and the long slow tail. Getting routing down to a handful of blocks per query
+          is the next piece of work, followed by benchmarks at millions of vectors on
+          a public dataset.
+        </p>
+      </aside>
+    </div>
+  </section>
+
+  <section id="start" class="wrap start">
+    <h2>Quick start</h2>
+    <p class="section-lede">Install the Python package, then use it in-process or run it as a server.</p>
+
+    <div class="code">
+      <div class="code-head"><span>shell</span><button class="copy" data-target="c1">Copy</button></div>
+<pre id="c1"><code>git clone https://github.com/UpwanSingh/BITDb.git
+cd BITDb
+pip install -e ".[server]"</code></pre>
+    </div>
+
+    <div class="code">
+      <div class="code-head"><span>python</span><button class="copy" data-target="c2">Copy</button></div>
+<pre id="c2"><code><span class="k">from</span> bitdb_sdk <span class="k">import</span> PersistentClient
+
+<span class="k">with</span> PersistentClient(<span class="s">"./my_bitdb"</span>) <span class="k">as</span> client:
+    col = client.create_collection(
+        <span class="s">"docs"</span>, dimension=<span class="n">384</span>, metric=<span class="s">"cosine"</span>, quantization=<span class="s">"int8"</span>
+    )
+    col.upsert(
+        ids=[<span class="s">"d1"</span>, <span class="s">"d2"</span>],
+        embeddings=[[<span class="n">0.1</span>] * <span class="n">384</span>, [<span class="n">0.2</span>] * <span class="n">384</span>],
+        metadatas=[{<span class="s">"year"</span>: <span class="n">2025</span>}, {<span class="s">"year"</span>: <span class="n">2024</span>}],
+        documents=[<span class="s">"NVMe columnar extents"</span>, <span class="s">"WAL crash recovery"</span>],
+    )
+    hits = col.query(
+        query_embedding=[<span class="n">0.1</span>] * <span class="n">384</span>, top_k=<span class="n">5</span>,
+        where={<span class="s">"year"</span>: {<span class="s">"$gte"</span>: <span class="n">2025</span>}},
+    )</code></pre>
+    </div>
+
+    <div class="code">
+      <div class="code-head"><span>shell &middot; REST server</span><button class="copy" data-target="c3">Copy</button></div>
+<pre id="c3"><code>bitdb-server
+<span class="c"># API docs at http://localhost:8000/docs</span></code></pre>
+    </div>
+
+    <p class="small">The Python SDK needs the native library built first (<code>BitDB/build.sh</code> or <code>build.bat</code>). The build is tuned for x86 CPUs with AVX2; other CPUs use a slower portable path.</p>
+  </section>
+
+  <section class="band">
+    <div class="wrap next">
+      <h2>What's next</h2>
+      <ul class="roadmap">
+        <li><span class="tag">now</span>Fix bucket routing so a query reads a few blocks, not all of them.</li>
+        <li><span class="tag">next</span>Re-run benchmarks on a public dataset at 1&ndash;10 million vectors.</li>
+        <li><span class="tag">next</span>Clean, cross-platform builds for macOS and Linux, with the C++ tests in CI.</li>
+        <li><span class="tag">later</span>A small web console for browsing collections and trying queries.</li>
+      </ul>
+    </div>
+  </section>
+
+</main>
+
+<footer class="wrap footer">
+  <p>BitDB was started by <a href="https://github.com/sRiSh-JaNa-tech/BITDb">sRiSh-JaNa-tech</a>. This site and fork are maintained by <a href="https://github.com/UpwanSingh">UpwanSingh</a>.</p>
+</footer>
+
+<script>
+  document.querySelectorAll('.copy').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var text = document.getElementById(b.dataset.target).innerText;
+      navigator.clipboard.writeText(text).then(function () {
+        b.textContent = 'Copied';
+        setTimeout(function () { b.textContent = 'Copy'; }, 1400);
+      });
+    });
+  });
+</script>
+</body>
+</html>
