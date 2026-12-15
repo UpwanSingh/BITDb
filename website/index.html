@@ -41,9 +41,9 @@
     </div>
 
     <dl class="facts">
-      <div><dt>Read per query</dt><dd>5.4&nbsp;MB</dd><span>down from 85&nbsp;MB, 9% of the index</span></div>
-      <div><dt>Median latency</dt><dd>11&nbsp;ms</dd><span>down from 172&nbsp;ms</span></div>
-      <div><dt>Recall@10</dt><dd>99.9%</dd><span>50,000 vectors, default settings</span></div>
+      <div><dt>RAM for 1.18M vectors</dt><dd>3.1&nbsp;MB</dd><span>HNSW needs 649&nbsp;MB</span></div>
+      <div><dt>Recall@10</dt><dd>89.6%</dd><span>reading 4.7% of the index</span></div>
+      <div><dt>Index build</dt><dd>28&nbsp;s</dd><span>HNSW takes 98&nbsp;s</span></div>
     </dl>
   </section>
 
@@ -125,7 +125,7 @@
         </li>
         <li>
           <h3>Keep only the map in RAM</h3>
-          <p>Memory holds the bucket directory: each bucket's centre, its radius and where its blocks live. For 50,000 vectors that is 1.7&nbsp;MB.</p>
+          <p>Memory holds the bucket directory: each bucket's centre, its radius and where its blocks live. For 1.18 million vectors that is 3.1&nbsp;MB.</p>
         </li>
         <li>
           <h3>Read a few blocks, score exactly</h3>
@@ -153,12 +153,63 @@
     <div class="wrap">
       <h2>Numbers, as measured</h2>
       <p class="section-lede">
-        50,000 clustered 384-dimension vectors, 200 queries, float32, on an Apple M-series laptop.
-        Recall is checked against exact brute-force search.
+        GloVe-100 from <a href="https://ann-benchmarks.com">ann-benchmarks</a>: 1,183,514 real
+        vectors, 100 dimensions, cosine, 1,000 queries with known exact neighbours.
+        Single-threaded queries on an Apple M-series laptop, compared with HNSW (hnswlib, M=16).
+        Reproduce with <code>python benchmarks/public_benchmark.py</code>.
+      </p>
+
+      <h3 class="table-title">Memory and build</h3>
+      <div class="table-scroll">
+        <table class="results">
+          <thead>
+            <tr><th></th><th>BitDB</th><th>HNSW</th></tr>
+          </thead>
+          <tbody>
+            <tr><th>Index held in RAM</th><td class="win">3.1 MB</td><td>649 MB</td></tr>
+            <tr><th>Index on SSD</th><td>668 MB</td><td>&ndash;</td></tr>
+            <tr><th>Build time</th><td class="win">28 s</td><td>98 s</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 class="table-title">Recall and latency</h3>
+      <div class="table-scroll">
+        <table class="results">
+          <thead>
+            <tr><th>Setting</th><th>Recall@10</th><th>Read / query</th><th>p50</th><th>p95</th></tr>
+          </thead>
+          <tbody>
+            <tr><th>BitDB, 16 buckets</th><td>77.7%</td><td>8.2 MB</td><td>13.3 ms</td><td>18.1 ms</td></tr>
+            <tr><th>BitDB, 32 buckets</th><td>84.2%</td><td>16.1 MB</td><td>26.7 ms</td><td>34.7 ms</td></tr>
+            <tr><th>BitDB, 64 buckets</th><td>89.6%</td><td>31.1 MB</td><td>54.2 ms</td><td>64.7 ms</td></tr>
+            <tr><th>BitDB, 128 buckets</th><td>93.9%</td><td>59.6 MB</td><td>110 ms</td><td>127 ms</td></tr>
+            <tr><th>BitDB, default</th><td>95.6%</td><td>85.9 MB</td><td>161 ms</td><td>181 ms</td></tr>
+            <tr class="sep"><th>HNSW, ef=80</th><td>79.0%</td><td>in RAM</td><td>0.18 ms</td><td>0.26 ms</td></tr>
+            <tr><th>HNSW, ef=160</th><td>85.0%</td><td>in RAM</td><td>0.34 ms</td><td>0.46 ms</td></tr>
+            <tr><th>HNSW, ef=320</th><td>90.2%</td><td>in RAM</td><td>0.60 ms</td><td>0.75 ms</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <aside class="note">
+        <h3>Reading the results</h3>
+        <p>
+          At about 90% recall, BitDB keeps 210&times; less in memory than HNSW but answers
+          about 90&times; slower. The reads are not the bottleneck: 31&nbsp;MB per query should
+          scan in a few milliseconds. The time goes into per-vector work inside the scan loop,
+          which is the next thing to fix. GloVe is also a hard dataset for partition-based
+          indexes; text embeddings cluster more cleanly, as the synthetic test below shows.
+        </p>
+      </aside>
+
+      <h3 class="table-title subsection">Routing fix, before and after (synthetic)</h3>
+      <p class="section-lede">
+        50,000 clustered 384-dimension vectors, 200 queries.
         Reproduce with <code>python benchmarks/probe_sweep.py</code>.
       </p>
 
-      <h3 class="table-title">Default settings, before and after the routing fix</h3>
+      <h3 class="table-title">Default settings</h3>
       <div class="table-scroll">
         <table class="results">
           <thead>
@@ -190,16 +241,6 @@
         </table>
       </div>
 
-      <aside class="note">
-        <h3>What changed, and what's left</h3>
-        <p>
-          Buckets used to be formed from hash bits, which scattered true neighbours
-          across many buckets, and the default setting read every bucket anyway.
-          Buckets are now k-means clusters ranked by distance to the query. The data
-          here is synthetic. The next step is the same measurement on a public
-          dataset at millions of vectors, side by side with HNSW and DiskANN.
-        </p>
-      </aside>
     </div>
   </section>
 
@@ -249,7 +290,9 @@ pip install -e ".[server]"</code></pre>
       <ul class="roadmap">
         <li><span class="tag">done</span>Bucket routing: a default query reads 9% of the index instead of all of it.</li>
         <li><span class="tag">done</span>Builds and passes all tests on Apple Silicon; macOS added to CI.</li>
-        <li><span class="tag now">now</span>Benchmarks on a public dataset at 1&ndash;10 million vectors, against HNSW and DiskANN.</li>
+        <li><span class="tag">done</span>Public benchmark on GloVe-100 (1.18M vectors) against HNSW.</li>
+        <li><span class="tag now">now</span>Speed up the in-block scan: drop per-vector lookups, add ARM NEON kernels.</li>
+        <li><span class="tag">next</span>Compare with DiskANN, and test on 384-dimension text embeddings at 1M+ vectors.</li>
         <li><span class="tag">later</span>A small web console for browsing collections and trying queries.</li>
       </ul>
     </div>
