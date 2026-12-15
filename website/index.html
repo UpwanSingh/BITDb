@@ -41,9 +41,9 @@
     </div>
 
     <dl class="facts">
-      <div><dt>Index RAM</dt><dd>0.53&nbsp;MB</dd><span>vs 30.7&nbsp;MB for HNSW</span></div>
-      <div><dt>Block size</dt><dd>128&nbsp;KB</dd><span>aligned to NVMe pages</span></div>
-      <div><dt>Recall@10</dt><dd>97.5%</dd><span>on 11,470 vectors</span></div>
+      <div><dt>RAM for 1.18M vectors</dt><dd>3.1&nbsp;MB</dd><span>HNSW needs 649&nbsp;MB</span></div>
+      <div><dt>Recall@10</dt><dd>89.6%</dd><span>reading 4.7% of the index</span></div>
+      <div><dt>Index build</dt><dd>28&nbsp;s</dd><span>HNSW takes 98&nbsp;s</span></div>
     </dl>
   </section>
 
@@ -55,7 +55,7 @@
       <figure class="diagram">
         <svg viewBox="0 0 880 300" role="img" aria-labelledby="dgm-title dgm-desc">
           <title id="dgm-title">BitDB query path</title>
-          <desc id="dgm-desc">A query becomes a 32-bit code. The code is looked up in a small bucket directory held in RAM, which points to a few 128 KB blocks on the SSD. Only those blocks are read and scored.</desc>
+          <desc id="dgm-desc">A query is compared with the centre of every bucket, using a small directory held in RAM. The nearest buckets point to a few 128 KB blocks on the SSD. Only those blocks are read and scored.</desc>
           <defs>
             <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
               <path d="M0,0 L10,5 L0,10 z" fill="#1c1b19"/>
@@ -76,8 +76,8 @@
 
           <!-- code -->
           <rect x="210" y="62" width="170" height="62" class="box"/>
-          <text x="295" y="89" class="t mono">0110 1001 &#8230;</text>
-          <text x="295" y="108" class="s">32-bit sign code</text>
+          <text x="295" y="89" class="t">Compare to centres</text>
+          <text x="295" y="108" class="s">one dot product per bucket</text>
 
           <line x1="380" y1="93" x2="436" y2="93" class="ln" marker-end="url(#arr)"/>
 
@@ -88,7 +88,7 @@
             <rect x="458" y="82" width="20" height="14"/><rect x="482" y="82" width="20" height="14" class="hit"/><rect x="506" y="82" width="20" height="14"/><rect x="530" y="82" width="20" height="14"/><rect x="554" y="82" width="20" height="14" class="hit"/><rect x="578" y="82" width="20" height="14"/><rect x="602" y="82" width="20" height="14"/>
             <rect x="458" y="100" width="20" height="14"/><rect x="482" y="100" width="20" height="14"/><rect x="506" y="100" width="20" height="14"/><rect x="530" y="100" width="20" height="14" class="hit"/><rect x="554" y="100" width="20" height="14"/><rect x="578" y="100" width="20" height="14"/><rect x="602" y="100" width="20" height="14"/>
           </g>
-          <text x="545" y="132" class="s">under 1 MB</text>
+          <text x="545" y="132" class="s">centres + block offsets</text>
 
           <!-- result -->
           <rect x="700" y="62" width="160" height="62" class="box"/>
@@ -116,20 +116,20 @@
 
       <ol class="steps">
         <li>
-          <h3>Hash the vector</h3>
-          <p>Each embedding is compared against 32 learned hyperplanes. Which side it falls on gives one bit each, so similar vectors get similar 32-bit codes.</p>
+          <h3>Cluster the vectors</h3>
+          <p>When the index is compacted, k-means groups vectors that are close together. Each group becomes a bucket of about two blocks.</p>
         </li>
         <li>
-          <h3>Group into buckets</h3>
-          <p>Vectors with nearby codes are written to the same bucket, stored on the SSD as 128&nbsp;KB blocks laid out so a whole block can be read in one go.</p>
+          <h3>Write buckets as blocks</h3>
+          <p>Each bucket is stored on the SSD as 128&nbsp;KB blocks laid out so a whole block can be read in one go.</p>
         </li>
         <li>
           <h3>Keep only the map in RAM</h3>
-          <p>Memory holds the bucket directory: where each bucket lives and a bounding sphere around it. That stays under a megabyte regardless of collection size.</p>
+          <p>Memory holds the bucket directory: each bucket's centre, its radius and where its blocks live. For 1.18 million vectors that is 3.1&nbsp;MB.</p>
         </li>
         <li>
           <h3>Read a few blocks, score exactly</h3>
-          <p>A query is hashed the same way, the closest buckets are picked, and only their blocks are read. Buckets that provably can't beat the current top-k are skipped.</p>
+          <p>A query is compared with every bucket centre, the nearest buckets are picked, and only their blocks are read and scored exactly.</p>
         </li>
       </ol>
     </div>
@@ -153,36 +153,94 @@
     <div class="wrap">
       <h2>Numbers, as measured</h2>
       <p class="section-lede">
-        From the project's own benchmark: 11,470 passages from research-paper PDFs,
-        embedded with MiniLM (384 dimensions), compared with an in-memory HNSW index.
+        GloVe-100 from <a href="https://ann-benchmarks.com">ann-benchmarks</a>: 1,183,514 real
+        vectors, 100 dimensions, cosine, 1,000 queries with known exact neighbours.
+        Single-threaded queries on an Apple M-series laptop, compared with HNSW (hnswlib, M=16).
+        Reproduce with <code>python benchmarks/public_benchmark.py</code>.
       </p>
 
+      <h3 class="table-title">Memory and build</h3>
       <div class="table-scroll">
         <table class="results">
           <thead>
             <tr><th></th><th>BitDB</th><th>HNSW</th></tr>
           </thead>
           <tbody>
-            <tr><th>Index RAM</th><td class="win">0.53 MB</td><td>30.72 MB</td></tr>
-            <tr><th>Latency, p50</th><td class="win">205.7 ms</td><td>259.9 ms</td></tr>
-            <tr><th>Latency, p95</th><td>894.1 ms</td><td class="win">398.8 ms</td></tr>
-            <tr><th>Data read per query</th><td>36.3 MB</td><td class="win">40 KB</td></tr>
-            <tr><th>Recall@5</th><td>97.5%</td><td class="win">100%</td></tr>
-            <tr><th>Recall@10</th><td>97.5%</td><td class="win">100%</td></tr>
+            <tr><th>Index held in RAM</th><td class="win">3.1 MB</td><td>649 MB</td></tr>
+            <tr><th>Index on SSD</th><td>668 MB</td><td>&ndash;</td></tr>
+            <tr><th>Build time</th><td class="win">28 s</td><td>98 s</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 class="table-title">Recall and latency</h3>
+      <div class="table-scroll">
+        <table class="results">
+          <thead>
+            <tr><th>Setting</th><th>Recall@10</th><th>Read / query</th><th>p50</th><th>p95</th></tr>
+          </thead>
+          <tbody>
+            <tr><th>BitDB, 16 buckets</th><td>77.7%</td><td>8.2 MB</td><td>13.3 ms</td><td>18.1 ms</td></tr>
+            <tr><th>BitDB, 32 buckets</th><td>84.2%</td><td>16.1 MB</td><td>26.7 ms</td><td>34.7 ms</td></tr>
+            <tr><th>BitDB, 64 buckets</th><td>89.6%</td><td>31.1 MB</td><td>54.2 ms</td><td>64.7 ms</td></tr>
+            <tr><th>BitDB, 128 buckets</th><td>93.9%</td><td>59.6 MB</td><td>110 ms</td><td>127 ms</td></tr>
+            <tr><th>BitDB, default</th><td>95.6%</td><td>85.9 MB</td><td>161 ms</td><td>181 ms</td></tr>
+            <tr class="sep"><th>HNSW, ef=80</th><td>79.0%</td><td>in RAM</td><td>0.18 ms</td><td>0.26 ms</td></tr>
+            <tr><th>HNSW, ef=160</th><td>85.0%</td><td>in RAM</td><td>0.34 ms</td><td>0.46 ms</td></tr>
+            <tr><th>HNSW, ef=320</th><td>90.2%</td><td>in RAM</td><td>0.60 ms</td><td>0.75 ms</td></tr>
           </tbody>
         </table>
       </div>
 
       <aside class="note">
-        <h3>Where it stands</h3>
+        <h3>Reading the results</h3>
         <p>
-          The memory saving is real. The read pattern isn't there yet: the benchmark
-          records 256 block reads per query, as many as there are buckets, which
-          explains the 36&nbsp;MB per query and the long slow tail. Getting routing down to a handful of blocks per query
-          is the next piece of work, followed by benchmarks at millions of vectors on
-          a public dataset.
+          At about 90% recall, BitDB keeps 210&times; less in memory than HNSW but answers
+          about 90&times; slower. The reads are not the bottleneck: 31&nbsp;MB per query should
+          scan in a few milliseconds. The time goes into per-vector work inside the scan loop,
+          which is the next thing to fix. GloVe is also a hard dataset for partition-based
+          indexes; text embeddings cluster more cleanly, as the synthetic test below shows.
         </p>
       </aside>
+
+      <h3 class="table-title subsection">Routing fix, before and after (synthetic)</h3>
+      <p class="section-lede">
+        50,000 clustered 384-dimension vectors, 200 queries.
+        Reproduce with <code>python benchmarks/probe_sweep.py</code>.
+      </p>
+
+      <h3 class="table-title">Default settings</h3>
+      <div class="table-scroll">
+        <table class="results">
+          <thead>
+            <tr><th></th><th>Before</th><th>After</th></tr>
+          </thead>
+          <tbody>
+            <tr><th>Data read per query</th><td>85 MB</td><td class="win">5.4 MB</td></tr>
+            <tr><th>Share of index read</th><td>99%</td><td class="win">8.8%</td></tr>
+            <tr><th>Latency, p50</th><td>172 ms</td><td class="win">11 ms</td></tr>
+            <tr><th>Latency, p95</th><td>185 ms</td><td class="win">14 ms</td></tr>
+            <tr><th>Recall@10</th><td class="win">100%</td><td>99.9%</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 class="table-title">Recall for a fixed read budget</h3>
+      <div class="table-scroll">
+        <table class="results">
+          <thead>
+            <tr><th>Buckets read</th><th>Data read, after</th><th>Recall, before</th><th>Recall, after</th></tr>
+          </thead>
+          <tbody>
+            <tr><th>1</th><td>0.2 MB</td><td>16.4%</td><td class="win">90.1%</td></tr>
+            <tr><th>2</th><td>0.3 MB</td><td>35.4%</td><td class="win">96.1%</td></tr>
+            <tr><th>4</th><td>0.5 MB</td><td>51.0%</td><td class="win">97.1%</td></tr>
+            <tr><th>8</th><td>1.0 MB</td><td>65.9%</td><td class="win">97.9%</td></tr>
+            <tr><th>16</th><td>2.2 MB</td><td>78.7%</td><td class="win">99.3%</td></tr>
+          </tbody>
+        </table>
+      </div>
+
     </div>
   </section>
 
@@ -223,16 +281,18 @@ pip install -e ".[server]"</code></pre>
 <span class="c"># API docs at http://localhost:8000/docs</span></code></pre>
     </div>
 
-    <p class="small">The Python SDK needs the native library built first (<code>BitDB/build.sh</code> or <code>build.bat</code>). The build is tuned for x86 CPUs with AVX2; other CPUs use a slower portable path.</p>
+    <p class="small">The Python SDK needs the native library built first (<code>BitDB/build.sh</code> or <code>build.bat</code>). x86 CPUs with AVX2 get the fastest kernels; Apple Silicon and other CPUs use a portable path.</p>
   </section>
 
   <section class="band">
     <div class="wrap next">
       <h2>What's next</h2>
       <ul class="roadmap">
-        <li><span class="tag">now</span>Fix bucket routing so a query reads a few blocks, not all of them.</li>
-        <li><span class="tag">next</span>Re-run benchmarks on a public dataset at 1&ndash;10 million vectors.</li>
-        <li><span class="tag">next</span>Clean, cross-platform builds for macOS and Linux, with the C++ tests in CI.</li>
+        <li><span class="tag">done</span>Bucket routing: a default query reads 9% of the index instead of all of it.</li>
+        <li><span class="tag">done</span>Builds and passes all tests on Apple Silicon; macOS added to CI.</li>
+        <li><span class="tag">done</span>Public benchmark on GloVe-100 (1.18M vectors) against HNSW.</li>
+        <li><span class="tag now">now</span>Speed up the in-block scan: drop per-vector lookups, add ARM NEON kernels.</li>
+        <li><span class="tag">next</span>Compare with DiskANN, and test on 384-dimension text embeddings at 1M+ vectors.</li>
         <li><span class="tag">later</span>A small web console for browsing collections and trying queries.</li>
       </ul>
     </div>
